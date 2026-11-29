@@ -1,0 +1,38 @@
+name: Build RSS
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # 每 6 小时一次（UTC）
+  workflow_dispatch:          # 支持手动触发
+
+permissions:
+  contents: write   # 提交 feed.xml
+  actions: write    # 保活：重新启用本 workflow
+
+concurrency:
+  group: build-rss
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate feed
+        run: python generate_feed.py feed.xml
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add feed.xml
+          git diff --cached --quiet || git commit -m "Update feed.xml"
+          git push
+      # 公开仓库 60 天无活动会自动停用定时任务；每次运行都重新启用一次以防被停
+      - name: Keepalive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/rss.yml/enable"
